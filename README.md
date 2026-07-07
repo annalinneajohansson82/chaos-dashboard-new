@@ -39,7 +39,13 @@ The verdict queue lives at `~/.hermes/dashboard/verdict-queue.json`. Each entry 
 
 ## Decisions Made
 
-<!-- Decisions will be recorded here as the project evolves. -->
+- **`node:sqlite` over `better-sqlite3`** — Node 26 has no prebuilt binaries for better-sqlite3 and the native build fails (node-gyp incompatibility). `node:sqlite` (DatabaseSync) is built into Node 22+, supports FTS5, and works with read-only access. No native deps.
+- **Scoped file search** — Scanning all of `~` with fd/rg times out. Search is limited to `~/Projects`, `~/Hermes`, `~/Obsidian`, and `~/.config` with 8s per-command timeouts.
+- **No React** — Vanilla TypeScript per design constraints. Smaller bundle, no build complexity.
+- **CSS injection via `<style>` tag** — Neon Blackout CSS (`web/src/style.css`) is treated as read-only design system source. Dashboard-specific styles are injected at runtime from `main.ts`.
+- **Per-request SQLite connections** — Each session search opens a read-only connection and closes it after. No connection pooling needed for localhost single-user.
+- **Verdict queue as JSON file** — No database for verdicts. Simple JSON file at `~/.hermes/dashboard/verdict-queue.json`, upserted by id. Hermes consumes on its own schedule.
+- **No pnpm** — System has npm only. Used npm workspaces throughout.
 
 ## Port
 
