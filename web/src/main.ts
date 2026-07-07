@@ -11,6 +11,7 @@ import type { InventorySnapshot, VerdictQueue, VerdictEntry } from "./types.js";
 import { fetchInventory, fetchVerdicts, postVerdict } from "./api.js";
 import { renderCards } from "./cards.js";
 import type { CardFilter } from "./cards.js";
+import { createSearchSection, setupSearch } from "./search.js";
 
 /** The dashboard-specific CSS injected at runtime (style.css is the read-only design system). */
 const DASHBOARD_CSS = `
@@ -50,6 +51,25 @@ const DASHBOARD_CSS = `
 .verdict-btn.dimmed { opacity: 0.4; }
 .verdict-other-input { flex: 1; padding: 4px 8px; border-radius: var(--radius-md); background: var(--void); color: var(--fg); border: 1px solid var(--line); font-family: var(--font-mono); font-size: 0.75rem; }
 .verdict-submit { padding: 4px 10px; border-radius: var(--radius-md); border: 1px solid var(--fg); background: var(--elev); color: var(--fg); cursor: pointer; font-family: var(--font-mono); font-size: 0.75rem; }
+.search-section { margin-bottom: var(--space-16); }
+.search-input { width: 100%; padding: var(--space-4) var(--space-8); border-radius: var(--radius-md); background: var(--elev); color: var(--fg); border: 1px solid var(--line); font-family: var(--font-mono); font-size: 0.9rem; margin-bottom: var(--space-4); box-sizing: border-box; }
+.search-input:focus { outline: none; border-color: var(--fg); }
+.search-toggle { display: flex; gap: var(--space-4); margin-bottom: var(--space-4); }
+.search-toggle-btn { padding: 4px 12px; border-radius: var(--radius-md); background: transparent; color: var(--muted); border: 1px solid var(--line); cursor: pointer; font-family: var(--font-mono); font-size: 0.85rem; }
+.search-toggle-btn.active { background: var(--elev); color: var(--fg); border-color: var(--fg); }
+.search-results { display: flex; flex-direction: column; gap: var(--space-2); }
+.search-result-row { padding: var(--space-4) var(--space-8); background: var(--elev); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); cursor: pointer; display: flex; align-items: center; gap: var(--space-4); }
+.search-result-row:hover { border-color: var(--line); }
+.search-result-row.copied { background: var(--pulse-green-bg); border-color: var(--pulse-green); }
+.search-result-path { font-family: var(--font-mono); color: var(--muted); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.search-result-badge { padding: 2px 6px; border-radius: var(--radius-full); font-size: 0.7rem; font-family: var(--font-mono); background: var(--line-soft); color: var(--muted); }
+.session-result { flex-direction: column; align-items: flex-start; }
+.session-result.expanded .session-content-full { display: block; }
+.session-content-full { display: none; margin-top: var(--space-4); white-space: pre-wrap; font-family: var(--font-mono); font-size: 0.8rem; color: var(--fg); }
+.session-title { font-family: var(--font-body); font-weight: 600; color: var(--fg); }
+.session-date { font-family: var(--font-mono); color: var(--muted); font-size: 0.75rem; }
+.session-snippet { font-family: var(--font-mono); color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.search-status { color: var(--muted); font-family: var(--font-mono); font-size: 0.85rem; padding: var(--space-4); }
 `;
 
 /** Current inventory state (null until loaded). */
@@ -152,6 +172,11 @@ function buildLayout(): HTMLElement {
 
   filterBar.appendChild(catSelect);
   dashboard.appendChild(filterBar);
+
+  // Search section
+  const searchSection = createSearchSection();
+  dashboard.appendChild(searchSection);
+  setupSearch(searchSection);
 
   // Card grid container
   const cardGrid = document.createElement("div");
