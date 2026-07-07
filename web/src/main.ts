@@ -7,8 +7,8 @@
  */
 
 import "./style.css";
-import type { InventorySnapshot, VerdictQueue } from "./types.js";
-import { fetchInventory, fetchVerdicts } from "./api.js";
+import type { InventorySnapshot, VerdictQueue, VerdictEntry } from "./types.js";
+import { fetchInventory, fetchVerdicts, postVerdict } from "./api.js";
 import { renderCards } from "./cards.js";
 import type { CardFilter } from "./cards.js";
 
@@ -39,6 +39,17 @@ const DASHBOARD_CSS = `
 .filter-btn { padding: 4px 12px; border-radius: var(--radius-md); background: transparent; color: var(--muted); border: 1px solid var(--line); cursor: pointer; font-family: var(--font-mono); font-size: 0.85rem; }
 .filter-btn.active { background: var(--elev); color: var(--fg); border-color: var(--fg); }
 .category-select { padding: 4px 12px; border-radius: var(--radius-md); background: var(--elev); color: var(--fg); border: 1px solid var(--line); font-family: var(--font-mono); font-size: 0.85rem; }
+.verdict-row { display: flex; gap: var(--space-4); margin-top: var(--space-4); align-items: center; }
+.verdict-btn { padding: 4px 10px; border-radius: var(--radius-md); border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; font-family: var(--font-mono); font-size: 0.75rem; transition: none; }
+.verdict-btn:hover { background: var(--line-soft); }
+.verdict-btn.selected { font-weight: 700; }
+.verdict-keep.selected { background: var(--pulse-green-bg); color: var(--pulse-green); border-color: var(--pulse-green); }
+.verdict-kill.selected { background: var(--lifeblood-red-bg); color: var(--lifeblood-red); border-color: var(--lifeblood-red); }
+.verdict-pause.selected { background: var(--mending-orange-bg); color: var(--mending-orange); border-color: var(--mending-orange); }
+.verdict-other.selected { background: var(--line-soft); color: var(--fg); border-color: var(--fg); }
+.verdict-btn.dimmed { opacity: 0.4; }
+.verdict-other-input { flex: 1; padding: 4px 8px; border-radius: var(--radius-md); background: var(--void); color: var(--fg); border: 1px solid var(--line); font-family: var(--font-mono); font-size: 0.75rem; }
+.verdict-submit { padding: 4px 10px; border-radius: var(--radius-md); border: 1px solid var(--fg); background: var(--elev); color: var(--fg); cursor: pointer; font-family: var(--font-mono); font-size: 0.75rem; }
 `;
 
 /** Current inventory state (null until loaded). */
@@ -55,6 +66,28 @@ function injectStyles(): void {
   const style = document.createElement("style");
   style.textContent = DASHBOARD_CSS;
   document.head.appendChild(style);
+}
+
+/**
+ * Handle a verdict button click: POST the verdict, update local state, re-render.
+ * @param verdict — The verdict payload (without server-assigned date).
+ */
+async function handleVerdict(
+  verdict: Omit<VerdictEntry, "date">
+): Promise<void> {
+  const result = await postVerdict(verdict);
+  if (!result) return;
+
+  // Update the verdicts state
+  const idx = verdicts.queue.findIndex((e) => e.id === result.id);
+  if (idx >= 0) {
+    verdicts.queue[idx] = result;
+  } else {
+    verdicts.queue.push(result);
+  }
+
+  // Re-render
+  applyFilters();
 }
 
 /**
@@ -185,7 +218,7 @@ function applyFilters(): void {
   }
 
   if (container) {
-    renderCards(container, inventory, verdicts, currentFilter);
+    renderCards(container, inventory, verdicts, currentFilter, handleVerdict);
   }
 }
 

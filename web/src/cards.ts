@@ -52,17 +52,160 @@ export function getVerdictForItem(
   return verdicts.queue.find((v) => v.id === id);
 }
 
+/** Verdict payload without server-assigned date. */
+type VerdictPayload = Omit<VerdictEntry, "date">;
+
+/**
+ * Build a verdict button row and append it to the card.
+ * Handles selected/dimmed states, Other input toggle, and Pause immediate fire.
+ * @param card — The card DOM element to append the row to.
+ * @param category — Category name for building the verdict id.
+ * @param itemName — Item name for building the verdict id.
+ * @param existingVerdict — Current verdict for this item, or undefined.
+ * @param onVerdict — Callback to fire when a verdict is submitted.
+ * @returns The verdict row element.
+ */
+function buildVerdictRow(
+  card: HTMLElement,
+  category: string,
+  itemName: string,
+  existingVerdict: VerdictEntry | undefined,
+  onVerdict: (verdict: VerdictPayload) => void
+): HTMLElement {
+  const verdictId = `${category}:${itemName}`;
+
+  const row = document.createElement("div");
+  row.className = "verdict-row";
+
+  /** Create a verdict button. */
+  const makeBtn = (
+    label: string,
+    verdict: VerdictEntry["verdict"]
+  ): HTMLButtonElement => {
+    const btn = document.createElement("button");
+    btn.className = `verdict-btn verdict-${verdict}`;
+    btn.textContent = label;
+
+    // Selected state
+    if (existingVerdict?.verdict === verdict) {
+      btn.classList.add("selected");
+    } else if (existingVerdict) {
+      btn.classList.add("dimmed");
+    }
+
+    // Click handler
+    if (verdict === "other") {
+      btn.addEventListener("click", () => {
+        replaceWithOtherInput(row, verdictId, category, itemName, onVerdict);
+      });
+    } else if (verdict === "pause") {
+      btn.addEventListener("click", () => {
+        onVerdict({
+          id: verdictId,
+          category,
+          item_name: itemName,
+          verdict: "pause",
+          re_verdict_date: null,
+          note: null,
+        });
+      });
+    } else {
+      btn.addEventListener("click", () => {
+        onVerdict({
+          id: verdictId,
+          category,
+          item_name: itemName,
+          verdict,
+          re_verdict_date: null,
+          note: null,
+        });
+      });
+    }
+
+    return btn;
+  };
+
+  row.appendChild(makeBtn("Keep", "keep"));
+  row.appendChild(makeBtn("Kill", "kill"));
+  row.appendChild(makeBtn("Pause", "pause"));
+  row.appendChild(makeBtn("Other", "other"));
+
+  card.appendChild(row);
+  return row;
+}
+
+/**
+ * Replace the verdict button row with an inline text input + submit for "Other".
+ * Escape cancels and restores the original button row.
+ */
+function replaceWithOtherInput(
+  row: HTMLElement,
+  verdictId: string,
+  category: string,
+  itemName: string,
+  onVerdict: (verdict: VerdictPayload) => void
+): void {
+  // Save the original buttons HTML for restoration
+  const originalChildren = Array.from(row.children);
+  row.innerHTML = "";
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "verdict-other-input";
+  input.placeholder = "Reason for other…";
+
+  const submitBtn = document.createElement("button");
+  submitBtn.className = "verdict-submit";
+  submitBtn.textContent = "→";
+
+  const cancel = () => {
+    row.innerHTML = "";
+    for (const child of originalChildren) {
+      row.appendChild(child);
+    }
+  };
+
+  const submit = () => {
+    onVerdict({
+      id: verdictId,
+      category,
+      item_name: itemName,
+      verdict: "other",
+      re_verdict_date: null,
+      note: input.value.trim() || null,
+    });
+  };
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      cancel();
+    } else if (e.key === "Enter") {
+      submit();
+    }
+  });
+
+  submitBtn.addEventListener("click", submit);
+
+  row.appendChild(input);
+  row.appendChild(submitBtn);
+
+  // Auto-focus the input
+  requestAnimationFrame(() => input.focus());
+}
+
 /**
  * Create a single status card element for an inventory item.
  * @param item — The inventory item to render.
  * @param category — The category this item belongs to.
  * @param verdict — Matching verdict entry, or undefined if none exists.
+ * @param onVerdict — Callback invoked when a verdict button is clicked.
  * @returns The card DOM element.
  */
 export function createCard(
   item: InventoryItem,
   category: string,
-  verdict: VerdictEntry | undefined
+  verdict: VerdictEntry | undefined,
+  onVerdict: (verdict: VerdictPayload) => void
 ): HTMLElement {
   const card = document.createElement("div");
   card.className = "card";
@@ -166,6 +309,9 @@ export function createCard(
   pathRow.appendChild(pathSpan);
   card.appendChild(pathRow);
 
+  // --- Verdict button row ---
+  buildVerdictRow(card, category, item.name, verdict, onVerdict);
+
   return card;
 }
 
@@ -175,12 +321,14 @@ export function createCard(
  * @param inventory — The inventory snapshot to render.
  * @param verdicts — The verdict queue for badge lookups.
  * @param filter — Active filter configuration.
+ * @param onVerdict — Callback invoked when a verdict button is clicked.
  */
 export function renderCards(
   container: HTMLElement,
   inventory: InventorySnapshot,
   verdicts: VerdictQueue,
-  filter: CardFilter
+  filter: CardFilter,
+  onVerdict: (verdict: VerdictPayload) => void
 ): void {
   container.innerHTML = "";
 
@@ -206,7 +354,7 @@ export function renderCards(
       }
 
       hasAny = true;
-      const card = createCard(item, category, verdict);
+      const card = createCard(item, category, verdict, onVerdict);
       grid.appendChild(card);
     }
   }
