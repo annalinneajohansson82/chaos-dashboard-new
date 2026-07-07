@@ -1,5 +1,219 @@
 /**
  * Chaos Dashboard v1 — main entry point.
  * Bootstraps the dashboard application into the DOM.
+ * Loads inventory and verdict data from the API, renders filterable status cards.
+ *
+ * @module main
  */
-console.log('Chaos Dashboard v1');
+
+import "./style.css";
+import type { InventorySnapshot, VerdictQueue } from "./types.js";
+import { fetchInventory, fetchVerdicts } from "./api.js";
+import { renderCards } from "./cards.js";
+import type { CardFilter } from "./cards.js";
+
+/** The dashboard-specific CSS injected at runtime (style.css is the read-only design system). */
+const DASHBOARD_CSS = `
+.dashboard { max-width: 1400px; margin: 0 auto; padding: var(--space-16); }
+.dashboard-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-16); }
+.dashboard-title { font-family: var(--font-display); font-size: 1.5rem; color: var(--fg); }
+.card-grid { display: grid; grid-template-columns: 1fr; gap: var(--space-8); }
+@media (min-width: 768px) { .card-grid { grid-template-columns: 1fr 1fr; } }
+.card { background: var(--elev); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-8); }
+.card-name { font-family: var(--font-body); font-weight: 600; color: var(--fg); }
+.card-branch { font-family: var(--font-mono); color: var(--muted); font-size: 0.85rem; }
+.card-path { font-family: var(--font-mono); color: var(--muted); font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 8px; height: 8px; border-radius: var(--radius-full); display: inline-block; }
+.dot-dirty { background: var(--mending-orange); }
+.badge { padding: 2px 8px; border-radius: var(--radius-full); font-size: 0.75rem; font-family: var(--font-mono); }
+.badge-keep { background: var(--pulse-green-bg); color: var(--pulse-green); border: 1px solid var(--pulse-green); }
+.badge-kill { background: var(--lifeblood-red-bg); color: var(--lifeblood-red); border: 1px solid var(--lifeblood-red); }
+.badge-pause { background: var(--mending-orange-bg); color: var(--mending-orange); border: 1px solid var(--mending-orange); }
+.badge-other { background: var(--line-soft); color: var(--muted); border: 1px solid var(--line); }
+.badge-pending { color: var(--muted); font-style: italic; font-size: 0.75rem; }
+.age-critical { color: var(--lifeblood-red); }
+.age-stale { color: var(--autonomy-yellow); }
+.age-fresh { color: var(--muted); }
+.age-unknown { color: var(--muted); }
+.filter-bar { display: flex; gap: var(--space-4); margin-bottom: var(--space-12); flex-wrap: wrap; }
+.filter-btn { padding: 4px 12px; border-radius: var(--radius-md); background: transparent; color: var(--muted); border: 1px solid var(--line); cursor: pointer; font-family: var(--font-mono); font-size: 0.85rem; }
+.filter-btn.active { background: var(--elev); color: var(--fg); border-color: var(--fg); }
+.category-select { padding: 4px 12px; border-radius: var(--radius-md); background: var(--elev); color: var(--fg); border: 1px solid var(--line); font-family: var(--font-mono); font-size: 0.85rem; }
+`;
+
+/** Current inventory state (null until loaded). */
+let inventory: InventorySnapshot | null = null;
+/** Current verdict queue. */
+let verdicts: VerdictQueue = { queue: [] };
+/** Current filter state. */
+let currentFilter: CardFilter = { mode: "all", category: "all" };
+
+/**
+ * Inject the dashboard-specific CSS as a <style> tag.
+ */
+function injectStyles(): void {
+  const style = document.createElement("style");
+  style.textContent = DASHBOARD_CSS;
+  document.head.appendChild(style);
+}
+
+/**
+ * Build the dashboard DOM layout: header, filter bar, card grid container.
+ * @returns The card grid container element for re-rendering.
+ */
+function buildLayout(): HTMLElement {
+  const app = document.getElementById("app")!;
+  app.innerHTML = "";
+
+  const dashboard = document.createElement("div");
+  dashboard.className = "dashboard";
+
+  // Header
+  const header = document.createElement("div");
+  header.className = "dashboard-header";
+
+  const title = document.createElement("h1");
+  title.className = "dashboard-title";
+  title.textContent = "Chaos Dashboard";
+
+  header.appendChild(title);
+  dashboard.appendChild(header);
+
+  // Filter bar
+  const filterBar = document.createElement("div");
+  filterBar.className = "filter-bar";
+
+  /** Create a filter mode button. */
+  const makeFilterBtn = (label: string, mode: CardFilter["mode"]): HTMLButtonElement => {
+    const btn = document.createElement("button");
+    btn.className = "filter-btn";
+    btn.textContent = label;
+    btn.addEventListener("click", () => {
+      currentFilter.mode = mode;
+      applyFilters();
+    });
+    return btn;
+  };
+
+  const allBtn = makeFilterBtn("All", "all");
+  const staleBtn = makeFilterBtn("Stale only", "stale");
+  const noVerdictBtn = makeFilterBtn("No verdict", "no-verdict");
+
+  filterBar.appendChild(allBtn);
+  filterBar.appendChild(staleBtn);
+  filterBar.appendChild(noVerdictBtn);
+
+  // Category dropdown
+  const catSelect = document.createElement("select");
+  catSelect.className = "category-select";
+
+  const allOption = document.createElement("option");
+  allOption.value = "all";
+  allOption.textContent = "All categories";
+  catSelect.appendChild(allOption);
+
+  catSelect.addEventListener("change", () => {
+    currentFilter.category = catSelect.value;
+    applyFilters();
+  });
+
+  filterBar.appendChild(catSelect);
+  dashboard.appendChild(filterBar);
+
+  // Card grid container
+  const cardGrid = document.createElement("div");
+  cardGrid.id = "card-grid-container";
+  dashboard.appendChild(cardGrid);
+
+  app.appendChild(dashboard);
+
+  // Store select ref for later population
+  (dashboard as any)._catSelect = catSelect;
+  (dashboard as any)._filterBtns = [allBtn, staleBtn, noVerdictBtn];
+
+  return cardGrid;
+}
+
+/**
+ * Populate the category dropdown from the inventory categories.
+ */
+function populateCategories(): void {
+  if (!inventory) return;
+
+  const app = document.getElementById("app")!;
+  const dashboard = app.querySelector(".dashboard") as any;
+  if (!dashboard?._catSelect) return;
+
+  const catSelect: HTMLSelectElement = dashboard._catSelect;
+  // Keep the "All categories" option, remove others
+  while (catSelect.options.length > 1) {
+    catSelect.remove(1);
+  }
+
+  for (const cat of Object.keys(inventory.categories).sort()) {
+    const opt = document.createElement("option");
+    opt.value = cat;
+    opt.textContent = cat;
+    catSelect.appendChild(opt);
+  }
+}
+
+/**
+ * Apply current filters and re-render the card grid.
+ */
+function applyFilters(): void {
+  if (!inventory) return;
+
+  const app = document.getElementById("app")!;
+  const dashboard = app.querySelector(".dashboard") as any;
+  const container = document.getElementById("card-grid-container");
+
+  // Update active button state
+  if (dashboard?._filterBtns) {
+    const btns: HTMLButtonElement[] = dashboard._filterBtns;
+    for (const btn of btns) {
+      if (btn.textContent === "All" && currentFilter.mode === "all") {
+        btn.classList.add("active");
+      } else if (btn.textContent === "Stale only" && currentFilter.mode === "stale") {
+        btn.classList.add("active");
+      } else if (btn.textContent === "No verdict" && currentFilter.mode === "no-verdict") {
+        btn.classList.add("active");
+      } else {
+        btn.classList.remove("active");
+      }
+    }
+  }
+
+  if (container) {
+    renderCards(container, inventory, verdicts, currentFilter);
+  }
+}
+
+/**
+ * Bootstrap the dashboard: inject styles, build layout, load data, render.
+ */
+async function bootstrap(): Promise<void> {
+  injectStyles();
+  buildLayout();
+
+  // Fetch inventory and verdicts in parallel
+  const [inv, vq] = await Promise.all([fetchInventory(), fetchVerdicts()]);
+
+  inventory = inv;
+  verdicts = vq;
+
+  populateCategories();
+
+  // Default: "All" filter active
+  const app = document.getElementById("app")!;
+  const dashboard = app.querySelector(".dashboard") as any;
+  if (dashboard?._filterBtns) {
+    const btns: HTMLButtonElement[] = dashboard._filterBtns;
+    if (btns[0]) btns[0].classList.add("active");
+  }
+
+  applyFilters();
+}
+
+// Start the application
+bootstrap();
