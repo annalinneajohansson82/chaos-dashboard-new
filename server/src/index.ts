@@ -14,7 +14,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
-import { join, basename } from "node:path";
+import { join, basename, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import type {
   FileSearchResult,
@@ -390,6 +391,18 @@ app.post("/api/verdicts", (req, res) => {
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
+});
+
+// --- Frontend static serving ---
+
+const serverSrcDir = dirname(fileURLToPath(import.meta.url));
+const webDistDir = join(serverSrcDir, "../../web/dist");
+
+app.use(express.static(webDistDir));
+
+// SPA fallback — serve index.html for any unmatched route (e.g. direct navigation)
+app.use((_req, res) => {
+  res.sendFile(join(webDistDir, "index.html"));
 });
 
 /**
