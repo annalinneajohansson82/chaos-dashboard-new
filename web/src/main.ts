@@ -247,12 +247,33 @@ function applyFilters(): void {
   }
 }
 
-/**
- * Bootstrap the dashboard: inject styles, build layout, load data, render.
- */
+/* Theme toggle */
+function initTheme(): void {
+  const saved = localStorage.getItem("theme");
+  document.documentElement.classList.toggle("dark", saved !== "light");
+  const btn = document.getElementById("theme-toggle");
+  if (btn) btn.textContent = document.documentElement.classList.contains("dark") ? "☀️" : "🌙";
+}
+
+function toggleTheme(): void {
+  document.documentElement.classList.toggle("dark");
+  localStorage.setItem("theme", document.documentElement.classList.contains("dark") ? "dark" : "light");
+  const btn = document.getElementById("theme-toggle");
+  if (btn) btn.textContent = document.documentElement.classList.contains("dark") ? "☀️" : "🌙";
+}
+
 async function bootstrap(): Promise<void> {
   injectStyles();
   buildLayout();
+
+  // Theme toggle
+  const themeToggle = document.createElement("button");
+  themeToggle.className = "theme-toggle";
+  themeToggle.id = "theme-toggle";
+  themeToggle.addEventListener("click", toggleTheme);
+  document.getElementById("app")!.appendChild(themeToggle);
+
+  initTheme();
 
   // Fetch inventory and verdicts in parallel
   const [inv, vq] = await Promise.all([fetchInventory(), fetchVerdicts()]);
