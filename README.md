@@ -1,4 +1,6 @@
 # Chaos Dashboard v1
+> [!NOTE]
+> WORK IN PROGRESS!
 
 A localhost-only web dashboard for ADHD digital entropy management. Shows project status from file-system snapshots, provides file and session search across the Hermes session database, and supports inline verdicts (keep/kill/pause) on digital clutter — all from a single Neon Blackout-themed interface.
 
