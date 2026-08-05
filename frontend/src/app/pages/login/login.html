@@ -1,0 +1,35 @@
+<main class="shell">
+  <form class="card" [formGroup]="form" (ngSubmit)="submit()">
+    <header>
+      <h1>Chaos Dashboard</h1>
+      <p>Sign in to continue.</p>
+    </header>
+
+    @if (error(); as message) {
+      <p class="alert" role="alert">{{ message }}</p>
+    }
+
+    <!-- fieldset rather than [disabled] on each input: reactive forms warns
+         about the disabled attribute being set outside the FormControl. -->
+    <fieldset [disabled]="submitting()">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" type="text" formControlName="username" autocomplete="username" />
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <input
+          id="password"
+          type="password"
+          formControlName="password"
+          autocomplete="current-password"
+        />
+      </div>
+    </fieldset>
+
+    <button class="btn" type="submit" [disabled]="form.invalid || submitting()">
+      {{ submitting() ? 'Signing in…' : 'Sign in' }}
+    </button>
+  </form>
+</main>
