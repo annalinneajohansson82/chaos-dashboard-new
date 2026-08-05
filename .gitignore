@@ -4,3 +4,9 @@ dist
 .env
 verdict-queue.json
 *.tsbuildinfo
+
+# Angular CLI build cache
+.angular/
+
+# Local git worktrees live here — never part of the repo
+.claude/worktrees/
